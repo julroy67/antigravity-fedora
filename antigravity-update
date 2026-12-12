@@ -1,0 +1,120 @@
+#!/usr/bin/bash
+# Check for a new Antigravity release, download it from Google, build an RPM on
+# this machine and install it. Installing needs root; --check does not.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+NAME=antigravity-fedora
+PAGE=https://antigravity.google/download/linux
+BASE=https://storage.googleapis.com/antigravity-public/antigravity-hub
+
+# Use the packaging files next to this script (git clone), or the installed ones.
+DATA=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+[ -f "$DATA/$NAME.spec.in" ] || DATA=/usr/share/antigravity-builder
+
+die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+info() { printf '==> %s\n' "$*"; }
+
+usage() {
+    cat <<USAGE
+Usage: sudo antigravity-update [option]
+
+  (none)      Install Antigravity, or update it if a newer version is available
+  --check     Only compare versions (no sudo needed)
+              Exits with 0 if up to date, 2 if an update is available
+  --force     Rebuild and reinstall even if already up to date
+  -h, --help  Show this help
+USAGE
+}
+
+check=0 force=0
+for arg in "$@"; do
+    case $arg in
+        --check)   check=1 ;;
+        --force)   force=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *)         usage >&2; die "unknown option: $arg" ;;
+    esac
+done
+
+[ "$check" -eq 1 ] || [ "$(id -u)" -eq 0 ] || die "installing needs root, use: sudo antigravity-update"
+[ -f "$DATA/$NAME.spec.in" ] || die "packaging files not found in $DATA"
+
+# Google's directory name and the tarball's top folder differ on ARM.
+arch=$(uname -m)
+case $arch in
+    x86_64)  remote=linux-x64; folder=Antigravity-x64 ;;
+    aarch64) remote=linux-arm; folder=Antigravity-arm64 ;;
+    *)       die "unsupported architecture: $arch" ;;
+esac
+
+# --- Check ------------------------------------------------------------------
+
+html=$(curl -fsSL --retry 3 --max-time 60 "$PAGE") || die "could not load $PAGE"
+tag=$(grep -oE "${BASE//./\\.}/[0-9]+(\.[0-9]+)+-[0-9]+/$remote/Antigravity\.tar\.gz" <<<"$html" \
+    | sed -E "s#^$BASE/([^/]+)/.*#\1#" | sort -uV | tail -n 1) || true
+[ -n "$tag" ] || die "no $arch download found on $PAGE (has the page changed?)"
+version=${tag%-*}
+
+installed=$(rpm -q --qf '%{VERSION}\n' "$NAME" 2>/dev/null | tail -n 1) || installed=
+echo "installed: ${installed:-none}"
+echo "latest:    $version"
+
+newer=1
+if [ -n "$installed" ] &&
+   [ "$(printf '%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$installed" ]; then
+    newer=0
+fi
+
+if [ "$check" -eq 1 ]; then
+    [ "$newer" -eq 1 ] || { echo "Up to date."; exit 0; }
+    echo "Update available. Install it with: sudo antigravity-update"
+    exit 2
+fi
+if [ "$newer" -eq 0 ] && [ "$force" -eq 0 ]; then
+    echo "Up to date."
+    exit 0
+fi
+
+# --- Download ---------------------------------------------------------------
+
+missing=()
+for cmd in rpmbuild:rpm-build desktop-file-install:desktop-file-utils magick:ImageMagick python3:python3; do
+    command -v "${cmd%%:*}" >/dev/null || missing+=("${cmd##*:}")
+done
+[ "${#missing[@]}" -eq 0 ] || die "missing tools, run: sudo dnf install ${missing[*]}"
+
+# The unpacked app needs about 1.5 GB, too much for /tmp on some machines.
+work=$(mktemp -d /var/tmp/antigravity-update.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+
+info "Downloading Antigravity $version for $arch"
+curl -fL --retry 3 --progress-bar -o "$work/app.tar.gz" "$BASE/$tag/$remote/Antigravity.tar.gz"
+
+# --- Build ------------------------------------------------------------------
+
+info "Building the RPM"
+if ! rpmbuild -bb \
+    --define "_topdir $work/rpmbuild" \
+    --define "_tmppath $work" \
+    --define "_sourcedir $DATA" \
+    --define "_rpmdir $work" \
+    --define "_rpmfilename $NAME.rpm" \
+    --define "app_version $version" \
+    --define "app_tarball $work/app.tar.gz" \
+    --define "app_folder $folder" \
+    "$DATA/$NAME.spec.in" >"$work/build.log" 2>&1
+then
+    tail -n 40 "$work/build.log" >&2
+    die "build failed"
+fi
+
+# --- Install ----------------------------------------------------------------
+
+info "Installing"
+# With the same version already installed, "dnf install" would do nothing.
+verb=install
+[ "$installed" != "$version" ] || verb=reinstall
+dnf -y "$verb" "$work/$NAME.rpm"
+[ "$(rpm -q --qf '%{VERSION}' "$NAME")" = "$version" ] || die "$NAME $version is not installed"
+info "Antigravity $version is installed"

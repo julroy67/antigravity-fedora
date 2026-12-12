@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Antigravity
+GenericName=Agentic Development Assistant
+Comment=Google's agentic desktop application
+Exec=antigravity-fedora %U
+Icon=antigravity-fedora
+Terminal=false
+Type=Application
+StartupNotify=true
+StartupWMClass=Antigravity
+Categories=Development;
+Keywords=ai;agent;google;gemini;

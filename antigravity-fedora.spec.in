@@ -1,0 +1,93 @@
+# Repackaging of Google's prebuilt Antigravity desktop app (Electron).
+# Nothing is compiled: we unpack the official tarball into /opt.
+# Build it with antigravity-update, which finds the latest version, downloads the
+# tarball and passes in app_version, app_tarball and app_folder.
+%{!?app_version:%{error:Run antigravity-update instead of calling rpmbuild directly}}
+
+%global app_dir  /opt/%{name}
+
+# Prebuilt binaries: no debuginfo, no stripping, no build-id links.
+%global debug_package %{nil}
+%global __strip /bin/true
+%global _build_id_links none
+
+# The RPM is installed where it is built, so favour build speed over size.
+%global _binary_payload w3T0.zstdio
+
+# Don't advertise the bundled private libraries to the rest of the system,
+# and don't require them from the system either (they ship inside app_dir).
+%global __provides_exclude_from ^%{app_dir}/.*$
+%global __requires_exclude ^(libffmpeg\\.so|libvk_swiftshader\\.so|libvulkan\\.so\\.1)(\\(.*\\))?.*$
+# Bundled chrome-devtools-mcp scripts have node shebangs but are run by
+# Electron itself (ELECTRON_RUN_AS_NODE); don't pull in nodejs.
+%global __requires_exclude_from ^%{app_dir}/resources/app\\.asar\\.unpacked/.*\\.js$
+
+Name:           antigravity-fedora
+Version:        %{app_version}
+Release:        1%{?dist}
+Summary:        Antigravity - Agentic desktop application by Google
+
+# Proprietary Google software; bundled Electron/Chromium are MIT/BSD.
+License:        LicenseRef-Proprietary AND MIT AND BSD-3-Clause
+URL:            https://antigravity.google
+Source1:        asar-extract.py
+Source2:        %{name}.desktop
+Source3:        %{name}.sh
+
+ExclusiveArch:  x86_64 aarch64
+
+BuildRequires:  python3
+BuildRequires:  desktop-file-utils
+BuildRequires:  ImageMagick
+
+Requires:       hicolor-icon-theme
+# Common Electron runtime deps that auto-requires can't see (dlopen'd).
+Requires:       libnotify
+Requires:       libsecret
+Requires:       libXScrnSaver
+Requires:       xdg-utils
+Recommends:     libappindicator-gtk3
+
+%description
+Antigravity is Google's agentic desktop application. This package
+repackages the official prebuilt Linux release under %{app_dir}.
+
+Update it with: sudo antigravity-update
+
+%prep
+%setup -q -c -T
+tar -xzf %{app_tarball} --strip-components=1 --no-same-owner %{app_folder}
+
+%build
+# Pull the application icon out of app.asar.
+python3 -I %{SOURCE1} resources/app.asar icon.png icon.png
+
+%install
+install -d %{buildroot}%{app_dir}
+cp -a . %{buildroot}%{app_dir}/
+rm -f %{buildroot}%{app_dir}/icon.png
+# Electron's SUID sandbox helper (fallback when user namespaces are off)
+chmod 4755 %{buildroot}%{app_dir}/chrome-sandbox
+
+# Launcher wrapper
+install -Dpm 0755 %{SOURCE3} %{buildroot}%{_bindir}/%{name}
+
+# Desktop entry
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{SOURCE2}
+
+# Icons (source is a single PNG; generate the usual hicolor sizes)
+for s in 16 24 32 48 64 128 256 512; do
+  install -d %{buildroot}%{_datadir}/icons/hicolor/${s}x${s}/apps
+  magick icon.png -resize ${s}x${s} \
+    %{buildroot}%{_datadir}/icons/hicolor/${s}x${s}/apps/%{name}.png
+done
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
+
+%files
+%license LICENSE.electron.txt LICENSES.chromium.html
+%{app_dir}
+%{_bindir}/%{name}
+%{_datadir}/applications/%{name}.desktop
+%{_datadir}/icons/hicolor/*/apps/%{name}.png
