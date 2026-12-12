@@ -8,5 +8,6 @@ Terminal=false
 Type=Application
 StartupNotify=true
 StartupWMClass=Antigravity
+MimeType=x-scheme-handler/antigravity;
 Categories=Development;
 Keywords=ai;agent;google;gemini;

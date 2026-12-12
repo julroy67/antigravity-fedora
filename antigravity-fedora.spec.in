@@ -1,7 +1,7 @@
 # Repackaging of Google's prebuilt Antigravity desktop app (Electron).
-# Nothing is compiled: we unpack the official tarball into /opt.
-# Build it with antigravity-update, which finds the latest version, downloads the
-# tarball and passes in app_version, app_tarball and app_folder.
+# Nothing is compiled: we unpack Google's .deb into /opt.
+# Build it with antigravity-update, which finds the latest version, downloads
+# the .deb and passes in app_version and app_deb.
 %{!?app_version:%{error:Run antigravity-update instead of calling rpmbuild directly}}
 
 %global app_dir  /opt/%{name}
@@ -10,6 +10,8 @@
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _build_id_links none
+# Keep the bundled scripts exactly as shipped.
+%undefine __brp_mangle_shebangs
 
 # The RPM is installed where it is built, so favour build speed over size.
 %global _binary_payload w3T0.zstdio
@@ -24,19 +26,20 @@
 
 Name:           antigravity-fedora
 Version:        %{app_version}
-Release:        1%{?dist}
+# Increase this whenever the packaging changes, and never reset it:
+# antigravity-update compares it to decide whether to rebuild.
+Release:        2%{?dist}
 Summary:        Antigravity - Agentic desktop application by Google
 
 # Proprietary Google software; bundled Electron/Chromium are MIT/BSD.
 License:        LicenseRef-Proprietary AND MIT AND BSD-3-Clause
 URL:            https://antigravity.google
-Source1:        asar-extract.py
-Source2:        %{name}.desktop
-Source3:        %{name}.sh
+Source1:        %{name}.desktop
+Source2:        %{name}.sh
 
 ExclusiveArch:  x86_64 aarch64
 
-BuildRequires:  python3
+BuildRequires:  binutils
 BuildRequires:  desktop-file-utils
 BuildRequires:  ImageMagick
 
@@ -56,24 +59,29 @@ Update it with: sudo antigravity-update
 
 %prep
 %setup -q -c -T
-tar -xzf %{app_tarball} --strip-components=1 --no-same-owner %{app_folder}
+# The compression of data.tar may change, so let tar detect it.
+ar p %{app_deb} "$(ar t %{app_deb} | grep '^data\.tar')" > data.tar
+tar -xf data.tar --no-same-owner
+rm data.tar
+mv usr/share/icons/hicolor/512x512/apps/antigravity.png icon.png
+# Debian-only files. package-type would make the app's own updater try to
+# install .deb updates.
+rm -f opt/Antigravity/resources/package-type
+rm -f opt/Antigravity/resources/apparmor-profile
 
 %build
-# Pull the application icon out of app.asar.
-python3 -I %{SOURCE1} resources/app.asar icon.png icon.png
 
 %install
 install -d %{buildroot}%{app_dir}
-cp -a . %{buildroot}%{app_dir}/
-rm -f %{buildroot}%{app_dir}/icon.png
+cp -a opt/Antigravity/. %{buildroot}%{app_dir}/
 # Electron's SUID sandbox helper (fallback when user namespaces are off)
 chmod 4755 %{buildroot}%{app_dir}/chrome-sandbox
 
 # Launcher wrapper
-install -Dpm 0755 %{SOURCE3} %{buildroot}%{_bindir}/%{name}
+install -Dpm 0755 %{SOURCE2} %{buildroot}%{_bindir}/%{name}
 
 # Desktop entry
-desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{SOURCE2}
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{SOURCE1}
 
 # Icons (source is a single PNG; generate the usual hicolor sizes)
 for s in 16 24 32 48 64 128 256 512; do
@@ -86,7 +94,7 @@ done
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 
 %files
-%license LICENSE.electron.txt LICENSES.chromium.html
+%license opt/Antigravity/LICENSE.electron.txt opt/Antigravity/LICENSES.chromium.html
 %{app_dir}
 %{_bindir}/%{name}
 %{_datadir}/applications/%{name}.desktop

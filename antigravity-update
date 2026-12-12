@@ -5,7 +5,8 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 NAME=antigravity-fedora
-PAGE=https://antigravity.google/download/linux
+# The manifest the app's own updater uses; the files it lists must be in BASE.
+MANIFEST=https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest
 BASE=https://storage.googleapis.com/antigravity-public/antigravity-hub
 
 # Use the packaging files next to this script (git clone), or the installed ones.
@@ -40,29 +41,33 @@ done
 [ "$check" -eq 1 ] || [ "$(id -u)" -eq 0 ] || die "installing needs root, use: sudo antigravity-update"
 [ -f "$DATA/$NAME.spec.in" ] || die "packaging files not found in $DATA"
 
-# Google's directory name and the tarball's top folder differ on ARM.
 arch=$(uname -m)
 case $arch in
-    x86_64)  remote=linux-x64; folder=Antigravity-x64 ;;
-    aarch64) remote=linux-arm; folder=Antigravity-arm64 ;;
+    x86_64)  manifest=$MANIFEST/latest-x64-linux.yml ;;
+    aarch64) manifest=$MANIFEST/latest-arm64-linux-arm64.yml ;;
     *)       die "unsupported architecture: $arch" ;;
 esac
 
 # --- Check ------------------------------------------------------------------
 
-html=$(curl -fsSL --retry 3 --max-time 60 "$PAGE") || die "could not load $PAGE"
-tag=$(grep -oE "${BASE//./\\.}/[0-9]+(\.[0-9]+)+-[0-9]+/$remote/Antigravity\.tar\.gz" <<<"$html" \
-    | sed -E "s#^$BASE/([^/]+)/.*#\1#" | sort -uV | tail -n 1) || true
-[ -n "$tag" ] || die "no $arch download found on $PAGE (has the page changed?)"
-version=${tag%-*}
+yml=$(curl -fsSL --retry 3 --max-time 60 "$manifest" | tr -d '\r') || die "could not load $manifest"
+version=$(awk '$1 == "version:" { print $2; exit }' <<<"$yml")
+read -r url sha512 < <(awk '$2 == "url:" { url = $3 }
+    $1 == "sha512:" && url ~ /\.deb$/ { print url, $2; exit }' <<<"$yml") || true
+[[ $version =~ ^[0-9]+(\.[0-9]+)+$ && ${url:-} == "$BASE/"* && -n ${sha512:-} ]] ||
+    die "unexpected content in $manifest"
 
-installed=$(rpm -q --qf '%{VERSION}\n' "$NAME" 2>/dev/null | tail -n 1) || installed=
+# "Newer" also covers a change in our packaging, which increases its release.
+release=$(sed -nE 's/^Release:[[:space:]]+([0-9]+).*/\1/p' "$DATA/$NAME.spec.in")
+latest=$version-$release
+installed=$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$NAME" 2>/dev/null | tail -n 1) || installed=
+installed=${installed%%.fc*}
 echo "installed: ${installed:-none}"
-echo "latest:    $version"
+echo "latest:    $latest"
 
 newer=1
 if [ -n "$installed" ] &&
-   [ "$(printf '%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$installed" ]; then
+   [ "$(printf '%s\n' "$installed" "$latest" | sort -V | tail -n 1)" = "$installed" ]; then
     newer=0
 fi
 
@@ -79,7 +84,7 @@ fi
 # --- Download ---------------------------------------------------------------
 
 missing=()
-for cmd in rpmbuild:rpm-build desktop-file-install:desktop-file-utils magick:ImageMagick python3:python3; do
+for cmd in rpmbuild:rpm-build desktop-file-install:desktop-file-utils magick:ImageMagick ar:binutils xz:xz; do
     command -v "${cmd%%:*}" >/dev/null || missing+=("${cmd##*:}")
 done
 [ "${#missing[@]}" -eq 0 ] || die "missing tools, run: sudo dnf install ${missing[*]}"
@@ -89,7 +94,13 @@ work=$(mktemp -d /var/tmp/antigravity-update.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
 info "Downloading Antigravity $version for $arch"
-curl -fL --retry 3 --progress-bar -o "$work/app.tar.gz" "$BASE/$tag/$remote/Antigravity.tar.gz"
+curl -fL --retry 3 --progress-bar -o "$work/app.deb" "$url"
+
+info "Verifying the checksum"
+# The manifest has it in base64, sha512sum wants hexadecimal.
+hex=$(base64 -d <<<"$sha512" | od -An -v -tx1 | tr -d ' \n') || hex=
+sha512sum --status -c <<<"$hex  $work/app.deb" 2>/dev/null ||
+    die "the download does not match Google's checksum, nothing was installed"
 
 # --- Build ------------------------------------------------------------------
 
@@ -101,8 +112,7 @@ if ! rpmbuild -bb \
     --define "_rpmdir $work" \
     --define "_rpmfilename $NAME.rpm" \
     --define "app_version $version" \
-    --define "app_tarball $work/app.tar.gz" \
-    --define "app_folder $folder" \
+    --define "app_deb $work/app.deb" \
     "$DATA/$NAME.spec.in" >"$work/build.log" 2>&1
 then
     tail -n 40 "$work/build.log" >&2
@@ -112,9 +122,10 @@ fi
 # --- Install ----------------------------------------------------------------
 
 info "Installing"
-# With the same version already installed, "dnf install" would do nothing.
+nevra=$(rpm -qp --nosignature --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$work/$NAME.rpm")
+# With the same package already installed, "dnf install" would do nothing.
 verb=install
-[ "$installed" != "$version" ] || verb=reinstall
+! rpm -q "$nevra" >/dev/null 2>&1 || verb=reinstall
 dnf -y "$verb" "$work/$NAME.rpm"
-[ "$(rpm -q --qf '%{VERSION}' "$NAME")" = "$version" ] || die "$NAME $version is not installed"
+rpm -q "$nevra" >/dev/null 2>&1 || die "$nevra is not installed"
 info "Antigravity $version is installed"

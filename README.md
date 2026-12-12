@@ -17,7 +17,7 @@ sudo dnf install antigravity-builder
 sudo antigravity-update
 ```
 
-The last command downloads Antigravity (about 210 MB), builds the RPM and installs
+The last command downloads Antigravity (about 190 MB), builds the RPM and installs
 it. Then start **Antigravity** from the application menu, or run
 `antigravity-fedora`.
 
@@ -27,7 +27,7 @@ it. Then start **Antigravity** from the application menu, or run
 sudo antigravity-update
 ```
 
-It does nothing if you already have the latest version. `dnf upgrade` updates only
+It does nothing if you already have the latest version and packaging. `dnf upgrade` updates only
 the `antigravity-builder` tool, not Antigravity itself.
 
 | Command | What it does |
@@ -48,7 +48,7 @@ sudo dnf copr remove julroy67/antigravity-fedora
 The same command works from a clone of this repository:
 
 ```bash
-sudo dnf install git curl rpm-build desktop-file-utils ImageMagick python3
+sudo dnf install git curl rpm-build desktop-file-utils ImageMagick binutils xz
 git clone https://github.com/julroy67/antigravity-fedora.git
 cd antigravity-fedora
 sudo ./antigravity-update
@@ -66,15 +66,16 @@ sudo ./antigravity-update
   `~/.config/antigravity-fedora-flags.conf`, for example `--ozone-platform=wayland`.
 - **Sandbox.** `chrome-sandbox` is installed setuid root. Electron uses it when
   unprivileged user namespaces are disabled.
-- **Verification.** Files are downloaded over HTTPS from Google's servers. The
-  script does not check a signature or a published checksum.
+- **Verification.** Files are downloaded over HTTPS from Google's servers and checked
+  against the SHA-512 checksum in Google's update manifest. Google does not publish a
+  signature for them, as far as we know.
 
 ## How it works
 
-1. `antigravity-update` reads the latest version from Google's download page and
-   compares it with the installed package.
-2. It downloads the official tarball for your architecture.
-3. `rpmbuild` unpacks it, extracts the icon, and adds the launcher and menu entry.
+1. `antigravity-update` reads the latest version from the manifest that Antigravity's
+   own updater uses, and compares it with the installed package.
+2. It downloads Google's `.deb` for your architecture and verifies its checksum.
+3. `rpmbuild` unpacks it and adds the launcher, menu entry and icons.
 4. `dnf` installs the result, and the temporary files are deleted.
 
 | File | Purpose |
@@ -84,12 +85,13 @@ sudo ./antigravity-update
 | `antigravity-fedora.spec.in` | The application package, built on your machine |
 | `antigravity-fedora.sh` | Launcher, installed as `/usr/bin/antigravity-fedora` |
 | `antigravity-fedora.desktop` | Application menu entry |
-| `asar-extract.py` | Extracts the icon from the application |
 | `.copr/Makefile` | Creates the source package on COPR |
 
 ### Releasing a new version of the tool
 
-New Antigravity releases need no change here. After changing the packaging:
+New Antigravity releases need no change here. If you change how the application is
+packaged, increase `Release` in `antigravity-fedora.spec.in` (and never reset it), so
+that existing users get the change. Then, for any change:
 
 ```bash
 rpmdev-bumpspec -n X.Y.Z -c "Describe the change" antigravity-builder.spec

@@ -2,7 +2,7 @@
 # Antigravity itself is downloaded from Google on the user's machine.
 
 Name:           antigravity-builder
-Version:        1.0.0
+Version:        1.0.1
 Release:        1%{?dist}
 Summary:        Installs and updates Google Antigravity on Fedora
 
@@ -13,23 +13,23 @@ Source0:        antigravity-update
 Source1:        antigravity-fedora.spec.in
 Source2:        antigravity-fedora.sh
 Source3:        antigravity-fedora.desktop
-Source4:        asar-extract.py
-Source5:        README.md
-Source6:        LICENSE
+Source4:        README.md
+Source5:        LICENSE
 
 BuildArch:      noarch
 
+Requires:       binutils
 Requires:       coreutils
 Requires:       curl
 Requires:       desktop-file-utils
 Requires:       dnf
+Requires:       gawk
 Requires:       grep
-Requires:       gzip
 Requires:       ImageMagick
-Requires:       python3
 Requires:       rpm-build
 Requires:       sed
 Requires:       tar
+Requires:       xz
 
 %description
 Antigravity is proprietary software from Google and is not included in this
@@ -43,14 +43,14 @@ Unofficial packaging, not affiliated with or endorsed by Google.
 
 %prep
 %setup -q -c -T
-cp -p %{SOURCE5} %{SOURCE6} .
+cp -p %{SOURCE4} %{SOURCE5} .
 
 %build
 
 %install
 install -Dpm 0755 %{SOURCE0} %{buildroot}%{_bindir}/antigravity-update
 install -d %{buildroot}%{_datadir}/%{name}
-install -pm 0644 %{SOURCE1} %{SOURCE2} %{SOURCE3} %{SOURCE4} %{buildroot}%{_datadir}/%{name}/
+install -pm 0644 %{SOURCE1} %{SOURCE2} %{SOURCE3} %{buildroot}%{_datadir}/%{name}/
 
 %check
 bash -n %{buildroot}%{_bindir}/antigravity-update
@@ -62,5 +62,11 @@ bash -n %{buildroot}%{_bindir}/antigravity-update
 %{_datadir}/%{name}/
 
 %changelog
+* Sat Dec 12 2026 Julien Humbert <198724+julroy67@users.noreply.github.com> - 1.0.1-1
+- Open antigravity:// links in the application
+- Find releases through Google's update manifest and verify their checksum
+- Download the smaller .deb instead of the tarball
+- Rebuild the application when its packaging changes
+
 * Sat Dec 12 2026 Julien Humbert <198724+julroy67@users.noreply.github.com> - 1.0.0-1
 - First release
