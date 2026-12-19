@@ -53,7 +53,7 @@ esac
 yml=$(curl -fsSL --retry 3 --max-time 60 "$manifest" | tr -d '\r') || die "could not load $manifest"
 version=$(awk '$1 == "version:" { print $2; exit }' <<<"$yml")
 read -r url sha512 < <(awk '$2 == "url:" { url = $3 }
-    $1 == "sha512:" && url ~ /\.deb$/ { print url, $2; exit }' <<<"$yml") || true
+    $1 == "sha512:" && url ~ /\.AppImage$/ { print url, $2; exit }' <<<"$yml") || true
 [[ $version =~ ^[0-9]+(\.[0-9]+)+$ && ${url:-} == "$BASE/"* && -n ${sha512:-} ]] ||
     die "unexpected content in $manifest"
 
@@ -84,7 +84,7 @@ fi
 # --- Download ---------------------------------------------------------------
 
 missing=()
-for cmd in rpmbuild:rpm-build desktop-file-install:desktop-file-utils magick:ImageMagick ar:binutils xz:xz; do
+for cmd in rpmbuild:rpm-build desktop-file-install:desktop-file-utils magick:ImageMagick unsquashfs:squashfs-tools; do
     command -v "${cmd%%:*}" >/dev/null || missing+=("${cmd##*:}")
 done
 [ "${#missing[@]}" -eq 0 ] || die "missing tools, run: sudo dnf install ${missing[*]}"
@@ -94,12 +94,12 @@ work=$(mktemp -d /var/tmp/antigravity-update.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
 info "Downloading Antigravity $version for $arch"
-curl -fL --retry 3 --progress-bar -o "$work/app.deb" "$url"
+curl -fL --retry 3 --progress-bar -o "$work/app.AppImage" "$url"
 
 info "Verifying the checksum"
 # The manifest has it in base64, sha512sum wants hexadecimal.
 hex=$(base64 -d <<<"$sha512" | od -An -v -tx1 | tr -d ' \n') || hex=
-sha512sum --status -c <<<"$hex  $work/app.deb" 2>/dev/null ||
+sha512sum --status -c <<<"$hex  $work/app.AppImage" 2>/dev/null ||
     die "the download does not match Google's checksum, nothing was installed"
 
 # --- Build ------------------------------------------------------------------
@@ -112,7 +112,7 @@ if ! rpmbuild -bb \
     --define "_rpmdir $work" \
     --define "_rpmfilename $NAME.rpm" \
     --define "app_version $version" \
-    --define "app_deb $work/app.deb" \
+    --define "app_image $work/app.AppImage" \
     "$DATA/$NAME.spec.in" >"$work/build.log" 2>&1
 then
     tail -n 40 "$work/build.log" >&2

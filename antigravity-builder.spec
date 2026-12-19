@@ -2,7 +2,7 @@
 # Antigravity itself is downloaded from Google on the user's machine.
 
 Name:           antigravity-builder
-Version:        1.0.1
+Version:        1.0.2
 Release:        1%{?dist}
 Summary:        Installs and updates Google Antigravity on Fedora
 
@@ -18,7 +18,6 @@ Source5:        LICENSE
 
 BuildArch:      noarch
 
-Requires:       binutils
 Requires:       coreutils
 Requires:       curl
 Requires:       desktop-file-utils
@@ -28,8 +27,7 @@ Requires:       grep
 Requires:       ImageMagick
 Requires:       rpm-build
 Requires:       sed
-Requires:       tar
-Requires:       xz
+Requires:       squashfs-tools
 
 %description
 Antigravity is proprietary software from Google and is not included in this
@@ -62,6 +60,10 @@ bash -n %{buildroot}%{_bindir}/antigravity-update
 %{_datadir}/%{name}/
 
 %changelog
+* Sat Dec 19 2026 Julien Humbert <198724+julroy67@users.noreply.github.com> - 1.0.2-1
+- Build from Google's AppImage: the update manifest no longer lists the .deb
+- Follow the renamed program (antigravity-app) and window class
+
 * Sat Dec 12 2026 Julien Humbert <198724+julroy67@users.noreply.github.com> - 1.0.1-1
 - Open antigravity:// links in the application
 - Find releases through Google's update manifest and verify their checksum

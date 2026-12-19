@@ -17,7 +17,7 @@ sudo dnf install antigravity-builder
 sudo antigravity-update
 ```
 
-The last command downloads Antigravity (about 190 MB), builds the RPM and installs
+The last command downloads Antigravity (about 245 MB), builds the RPM and installs
 it. Then start **Antigravity** from the application menu, or run
 `antigravity-fedora`.
 
@@ -48,7 +48,7 @@ sudo dnf copr remove julroy67/antigravity-fedora
 The same command works from a clone of this repository:
 
 ```bash
-sudo dnf install git curl rpm-build desktop-file-utils ImageMagick binutils xz
+sudo dnf install git curl rpm-build desktop-file-utils ImageMagick squashfs-tools
 git clone https://github.com/julroy67/antigravity-fedora.git
 cd antigravity-fedora
 sudo ./antigravity-update
@@ -74,8 +74,8 @@ sudo ./antigravity-update
 
 1. `antigravity-update` reads the latest version from the manifest that Antigravity's
    own updater uses, and compares it with the installed package.
-2. It downloads Google's `.deb` for your architecture and verifies its checksum.
-3. `rpmbuild` unpacks it and adds the launcher, menu entry and icons.
+2. It downloads Google's AppImage for your architecture and verifies its checksum.
+3. `rpmbuild` unpacks it, without running it, and adds the launcher, menu entry and icons.
 4. `dnf` installs the result, and the temporary files are deleted.
 
 | File | Purpose |

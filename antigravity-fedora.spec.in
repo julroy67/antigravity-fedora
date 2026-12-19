@@ -1,7 +1,7 @@
 # Repackaging of Google's prebuilt Antigravity desktop app (Electron).
-# Nothing is compiled: we unpack Google's .deb into /opt.
+# Nothing is compiled: we unpack Google's AppImage into /opt, without running it.
 # Build it with antigravity-update, which finds the latest version, downloads
-# the .deb and passes in app_version and app_deb.
+# and verifies the AppImage, and passes in app_version and app_image.
 %{!?app_version:%{error:Run antigravity-update instead of calling rpmbuild directly}}
 
 %global app_dir  /opt/%{name}
@@ -28,7 +28,7 @@ Name:           antigravity-fedora
 Version:        %{app_version}
 # Increase this whenever the packaging changes, and never reset it:
 # antigravity-update compares it to decide whether to rebuild.
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Antigravity - Agentic desktop application by Google
 
 # Proprietary Google software; bundled Electron/Chromium are MIT/BSD.
@@ -39,9 +39,9 @@ Source2:        %{name}.sh
 
 ExclusiveArch:  x86_64 aarch64
 
-BuildRequires:  binutils
 BuildRequires:  desktop-file-utils
 BuildRequires:  ImageMagick
+BuildRequires:  squashfs-tools
 
 Requires:       hicolor-icon-theme
 # Common Electron runtime deps that auto-requires can't see (dlopen'd).
@@ -59,29 +59,39 @@ Update it with: sudo antigravity-update
 
 %prep
 %setup -q -c -T
-# The compression of data.tar may change, so let tar detect it.
-ar p %{app_deb} "$(ar t %{app_deb} | grep '^data\.tar')" > data.tar
-tar -xf data.tar --no-same-owner
-rm data.tar
-mv usr/share/icons/hicolor/512x512/apps/antigravity.png icon.png
-# Debian-only files. package-type would make the app's own updater try to
-# install .deb updates.
-rm -f opt/Antigravity/resources/package-type
-rm -f opt/Antigravity/resources/apparmor-profile
+# An AppImage is an ELF runtime followed by a squashfs image. The image starts
+# where the ELF ends: section header offset + entry size * entry count.
+elf_end() { od -An -t u$2 -j $1 -N $2 %{app_image} | tr -d ' '; }
+offset=$(( $(elf_end 40 8) + $(elf_end 58 2) * $(elf_end 60 2) ))
+unsquashfs -q -n -no-xattrs -o $offset -d app %{app_image} >/dev/null
+
+# Take the names from Google's own files, so that a rename does not break
+# the launcher: the program AppRun starts, and the window class.
+app_bin=$(sed -n 's|^BIN="$APPDIR/\([A-Za-z0-9._-]*\)"$|\1|p' app/AppRun)
+wm_class=$(sed -n 's/^StartupWMClass=\([A-Za-z0-9._-]*\)$/\1/p' app/*.desktop | head -n 1)
+[ -n "$app_bin" ] && [ -f "app/$app_bin" ] && [ -x "app/$app_bin" ] && [ -n "$wm_class" ] ||
+  { echo "unexpected AppImage layout" >&2; exit 1; }
+cp -L app/.DirIcon icon.png
+sed "s|@APP_BIN@|$app_bin|" %{SOURCE2} > launcher.sh
+sed "s|@WM_CLASS@|$wm_class|" %{SOURCE1} > %{name}.desktop
+
+# AppImage-only files: the start script, its menu entry and icon, and
+# libraries that Fedora provides.
+rm -rf app/AppRun app/.DirIcon app/*.desktop app/*.png app/usr
 
 %build
 
 %install
 install -d %{buildroot}%{app_dir}
-cp -a opt/Antigravity/. %{buildroot}%{app_dir}/
+cp -a app/. %{buildroot}%{app_dir}/
 # Electron's SUID sandbox helper (fallback when user namespaces are off)
 chmod 4755 %{buildroot}%{app_dir}/chrome-sandbox
 
 # Launcher wrapper
-install -Dpm 0755 %{SOURCE2} %{buildroot}%{_bindir}/%{name}
+install -Dpm 0755 launcher.sh %{buildroot}%{_bindir}/%{name}
 
 # Desktop entry
-desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{SOURCE1}
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{name}.desktop
 
 # Icons (source is a single PNG; generate the usual hicolor sizes)
 for s in 16 24 32 48 64 128 256 512; do
@@ -94,7 +104,7 @@ done
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 
 %files
-%license opt/Antigravity/LICENSE.electron.txt opt/Antigravity/LICENSES.chromium.html
+%license app/LICENSE.electron.txt app/LICENSES.chromium.html
 %{app_dir}
 %{_bindir}/%{name}
 %{_datadir}/applications/%{name}.desktop

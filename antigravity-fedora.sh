@@ -7,4 +7,4 @@ if [ -r "$FLAGS_FILE" ]; then
     set -- $(grep -v '^[[:space:]]*#' "$FLAGS_FILE") "$@"
 fi
 
-exec /opt/antigravity-fedora/antigravity "$@"
+exec /opt/antigravity-fedora/@APP_BIN@ "$@"
